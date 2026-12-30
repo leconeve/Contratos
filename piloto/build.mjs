@@ -1,7 +1,7 @@
 import {readFileSync as read,writeFileSync as write,copyFileSync,mkdirSync} from "node:fs"
 const dir="piloto/dist/"
 mkdirSync(dir,{recursive:true})
-for(const p of ["index.html","favicon.svg","core.js","valor-periodo.js","baixas.js","portal.js","icons.js","style.css"])copyFileSync(p,dir+p)
+for(const p of ["index.html","excel.js","zip.js","favicon.svg","core.js","valor-periodo.js","baixas.js","portal.js","icons.js","style.css"])copyFileSync(p,dir+p)
 for(const p of ["estado","ordens"])write(dir+p+".js","export default {}")
 write(dir+"tce.js","export const original=[]")
 write(dir+"mapa.js","export const mapa=[]")
