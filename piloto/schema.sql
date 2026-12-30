@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS contracts (
+ id TEXT PRIMARY KEY, rev INTEGER NOT NULL CHECK(rev>0),
+ body TEXT NOT NULL CHECK(json_valid(body)), author TEXT NOT NULL,
+ updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit (
+ id TEXT NOT NULL, rev INTEGER NOT NULL, previous TEXT, body TEXT NOT NULL,
+ author TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(id,rev)
+);
+CREATE TRIGGER IF NOT EXISTS created AFTER INSERT ON contracts BEGIN
+ INSERT INTO audit VALUES(NEW.id,NEW.rev,NULL,NEW.body,NEW.author,NEW.updated);
+END;
+CREATE TRIGGER IF NOT EXISTS edited AFTER UPDATE ON contracts BEGIN
+ INSERT INTO audit VALUES(NEW.id,NEW.rev,OLD.body,NEW.body,NEW.author,NEW.updated);
+END;
