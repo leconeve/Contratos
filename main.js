@@ -119,7 +119,7 @@ const storageKey = location.pathname + "arpe-v1";
 let published;
 function maskCPF(value) {
   return typeof value === "string" ? value.replace(
-    /(?<!\d)\d{3}[. ]?\d{3}[. ]?\d{3}[., -]?\d{2}(?!\d)/g,
+    /(?<!\d)(?!\d{11}\.\d{6}[/])\d{3}[. ]?\d{3}[. ]?\d{3}[., -]?\d{2}(?!\d)/g,
     "***.***.***-**"
   ) : value;
 }
