@@ -1086,3 +1086,54 @@ dialog .toast {
 details summary{cursor:pointer;color:#056955;font-weight:600;padding:10px 0;font-size:14px}.paper table td{white-space:normal;padding:8px;font-size:13px}.letter pre{font:15px/1.52 Arial;white-space:pre-wrap}.letter{margin-top:20px}.letter+.letter{break-before:page}
 @media print{dialog .inner>p,dialog .letter .notice{display:none}dialog .paper td{font-size:10pt;padding:4px}dialog .letter pre{font:11pt/1.28 Arial}dialog .paper .scroll{overflow:visible}dialog tr{break-inside:avoid}}
 
+
+/* Homologação GAP */
+.gapHero{background:linear-gradient(110deg,#073b43,#006951);color:white;border-radius:18px;padding:24px 28px;margin-bottom:18px}
+.gapHero h2{font-size:clamp(23px,3vw,34px);color:white;margin:6px 0}
+.gapHero small,.gapHero p{color:#c3f1e3;letter-spacing:.02em;margin:0}
+.gapCols,.shortcuts,.gapFields,.monthsGap{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:16px}
+.gapCols section{margin:0;min-width:0}
+.shortcuts{grid-template-columns:repeat(auto-fit,minmax(182px,1fr))}
+.shortcuts button{padding:16px;text-align:left;justify-content:start;min-height:60px;border-left:4px solid #007e68;font-weight:600}
+.gapFields{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.gapFields label{display:flex;flex-direction:column;gap:6px;font-size:13px;min-width:0}
+.gapFields input[type=checkbox]{width:20px;height:20px;accent-color:#006951}
+.gapFields textarea{min-height:104px}
+.monthsGap{grid-template-columns:repeat(3,1fr)}
+.gapLine{padding:11px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.gapCard{border:1px solid var(--line);padding:16px;border-radius:14px;background:#f3f9f7}
+.gapProgress{margin:14px 0}
+.gapProgress strong{font-variant-numeric:tabular-nums;color:#006951}
+meter{display:block;width:100%;height:15px;margin:4px 0;accent-color:#078769}
+meter::-webkit-meter-bar{background:#dbe9e7;border:none}
+meter::-webkit-meter-optimum-value{background:#05866c}
+details{padding:7px 0}
+details details{padding-left:16px}
+summary{cursor:pointer;font-weight:600}
+th{position:sticky;top:0;z-index:1;background:#e9f2ef}
+.scroll{max-height:65vh}
+.tabs,.row,.actions,.tools{flex-wrap:wrap}
+.ciModal{width:min(1250px,98vw);max-width:98vw}
+.ciGap table{min-width:940px}
+.ciGap td,.ciGap th{white-space:normal;vertical-align:top}
+.ciGap td:nth-child(n+5){text-align:right;font-variant-numeric:tabular-nums}
+body.night{color-scheme:dark;--line:#345054;--m:#c4d8d6;--g:#89e4ca}
+body.night,body.night :is(main,header,article,section,dialog,.inner,.top,button:not(.primary),.mini div,.listing,.scroll,table,tr,td,th,select,input,textarea,.tools,.gapCard,.search,.paper){background:#11292e;color:#ecf6f5;border-color:#355357}
+body.night :is(section,dialog,th,.mini div,button:not(.primary)){background:#19373c}
+body.night :is(h1,h2,h3,b,small,strong,a,summary,span.crumb){color:#d4f4eb}
+body.night tr:hover td,body.night button:hover{background:#20504c}
+body.night .alert{background:#283c43;color:#eef8ff}
+body.night .alert.red{background:#592733}
+@media(min-width:851px){body.compact aside{display:none}body.compact main{margin-left:0;width:100%}}
+@media(max-width:850px){.gapDesktop{display:none}.gapCols{grid-template-columns:1fr}header{height:auto;flex-wrap:wrap}.tools{gap:4px}.tools button{padding:6px}.shortcuts{grid-template-columns:1fr 1fr}.shortcuts button{padding:10px;overflow-wrap:anywhere}.gapCard{padding:10px}}
+@media print{
+ @page{size:A4 landscape;margin:10mm}
+ body:not(:has(dialog[open])) #app{display:block!important}
+ body:not(:has(dialog[open])) :is(header,aside,.heading,.gapFilters,.alert,.actions),.noPrint{display:none!important}
+ body,body *{color:#142c30!important;background:white!important;box-shadow:none!important}
+ main,article,dialog[open],.inner,.paper,.scroll{width:100%!important;max-width:none!important;margin:0!important;max-height:none!important;overflow:visible!important;padding:0!important}
+ .gapCols{display:block}table,.ciGap table{table-layout:fixed;width:100%;min-width:0!important}
+ td,th,th button,td button{white-space:normal!important;overflow-wrap:anywhere!important;font-size:7pt!important;padding:2px!important}
+ .ciGap td,.ciGap th{font-size:9pt!important;padding:5px!important}
+ .ciGap p{font-size:10pt}tr{break-inside:avoid}
+}

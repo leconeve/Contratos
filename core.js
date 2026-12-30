@@ -291,6 +291,7 @@ export function calc(c, y, day) {
       if (i.estimated || !i.source || !i.signed || i.signed > day)
         wait.push("Validar o preço e o instrumento de " + i.key);
       if (i.signed > day) gross = null;
+      else if (isFixed && i.annualValue!=null) gross=i.annualValue;
       else if (isFixed && i.fullMonth)
         gross = round(i.price * (+p.to.slice(5, 7) - +p.from.slice(5, 7) + 1));
       else if (isFixed) gross = fixed(+i.price, p, +i.divisor || 30);
