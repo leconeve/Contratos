@@ -49,11 +49,11 @@ const link = (url, label) =>
 const names = [
   "Visão geral",
   "Contratos",
-  "Empenhos e pagamentos",
+  "Execução",
   "Abertura do exercício",
   "Alertas",
   "Relatórios",
-  "Atualizações",
+  "Configurações",
   "Dashboard",
   "Entregas",
 ];
@@ -95,12 +95,12 @@ const stages = [
 ];
 let db = {},
   cs = [],
-  page = 7,
+  page = 0,
   q = "",
   filter = "",
   tab = 0,
   day = hoje(),
-  year = +day.slice(0, 4) + (day.slice(5, 7) === "12" ? 1 : 0),
+  year = +day.slice(0, 4),
   active,
   raw = [],
   busy = false,
@@ -136,12 +136,12 @@ async function api(payload) {
   if (!payload) return current;
   const {key,rev,body} = payload;
   if ((current[key]?.rev || 0) !== rev) throw Error("Recarregue a página antes de editar.");
-  draft[key] = {body,rev:rev+1,updated:new Date().toISOString()};
+  draft[key] = {author:"Local",body,rev:rev+1,updated:new Date().toISOString()};
   localStorage.setItem(storageKey,JSON.stringify(draft));
   return draft[key];
 }
 function recalc() {
-  raw = portfolio(db);
+  raw = prepare();
   cs = raw.map(c => {
     if (!c.valuation) return c;
     try {
@@ -150,7 +150,8 @@ function recalc() {
       const current = r.from === v.period && day >= c.start && !c.changed &&
         c.start === v.start && Date.parse(c.end)+86400000 === Date.parse(all.until);
       if (!current) return {...c, valuationPending:true, total:null};
-      return {...c, global:Number(r.full)/100, total:Number(r.due)/100,
+      const items=c.control?.auto?all.list.map(u=>({key:u.key,type:"Mensal",group:u.key,from:c.start,to:c.end,price:Number(u.b+u.a-u.s)/100/v.months,annualValue:Number(u.annual)/100,source:v.source,signed:c.start})):c.items;
+      return {...c,items, global:Number(r.full)/100, total:Number(r.due)/100,
         executed:Number(v.spent.replace(",",".")), measure:v.source,
         expectedAnnual:Number(all.annual)/100};
     } catch {return {...c, valuationPending:true, total:null}}
@@ -166,14 +167,15 @@ function recalc() {
   }
   pending = cruzar(cs, db, day);
   reconcile(cs, db, day);
+  manage();
   carteira = cs;
-  arquivo = cs.filter((c) => c.archive.closed);
-  cs = cs.filter((c) => !c.archive.closed);
+  arquivo = cs.filter(c=>c.g.state===states[2]);
+  cs = cs.filter(c=>c.g.state!==states[2]);
   for (const c of arquivo) checked.delete(c.key);
 }
 const alarmList = () =>
   cs
-    .filter((c) => c.a.days <= 90)
+    .filter(c=>c.qual.renew&&c.a.days<=90)
     .sort(
       (a, b) =>
         (a.a.days < 0) - (b.a.days < 0) ||
@@ -194,11 +196,11 @@ const clock = (v) =>
     : "28/12/2026 • carga inicial";
 function render() {
   recalc();
-  root.innerHTML = `<aside><div class="brand"><img src="./favicon.svg" width="40" height="40" alt=""><div><b>ARPE</b><small>Gestão de contratos</small></div></div><nav>${[7, 0, 1, 2, 3, 4, 8, 5, 6].map((i) => (i === 7 ? "<h5>Gestão</h5>" : i === 4 ? "<h5>Monitoramento</h5>" : "") + btn("page:" + i, names[i] + (i === 4 ? "<em>" + alarmList().length + "</em>" : ""), menus[i], page === i ? "on" : "")).join("")}</nav><div class="foot">${icon("landmark", 21)}<div><strong>UG 410201</strong><small>Pernambuco · GAP</small></div></div></aside>
- <main><header>${btn("menu", icon("menu"), "", "hamb")}<span class="crumb">Gestão contratual ${icon("chevron-right", 15)} <b>${names[page]}</b></span><div class="tools"><label>Exercício<select id="year">${Array.from({ length: 16 }, (_, i) => opt(2020 + i, 2020 + i, year)).join("")}</select></label><label>Corte<input type="date" id="day" max="${hoje()}" value="${day}"></label>${btn("page:4", icon("bell", 21) + "<i></i>", "", "bell")}</div></header>
- <article>${offline ? '<div class="alert red">Base indisponível. Carga inicial em modo de consulta. Recarregue para editar.</div>' : '<div class="alert">Edições locais • Sem sincronização com o TCE <button data-do="exportbase">Exportar base</button> <button data-do="resetbase">Descartar edições locais</button></div>'}
- <div class="heading"><div><h1>${names[page]}</h1><p>${["Vigências e execução dos contratos da ARPE", "Consulte os instrumentos e a execução de cada contrato.", "Notas vinculadas e saldos até " + date(day), "Necessidade de empenho da GAP em " + year, "Vencimentos até 90 dias e divergências entre fontes", "Demonstrativos e documentos para conferência", "Consulta periódica ao Tome Conta e controle de alterações", "Contratos, prazos e planejamento orçamentário da GAP", "Entregas imediatas e arquivo financeiro"][page]}</p></div><div class="actions">${page === 6 ? btn("sync", busy ? "Consultando…" : "Atualizar agora", "refresh-cw", "primary") : page === 3 ? btn("request", "Gerar solicitação", "file-text", "primary") : btn("excel", "Exportar Excel", "download") + (page <= 1 || page === 7 ? btn("new", "Novo contrato", "plus", "primary") : "")}</div></div>
- ${[dashboard, () => tableBlock(), finance, opening, alarms, reports, settings, colorDashboard, entregas][page]()}</article></main>`;
+  root.innerHTML = `<aside><div class="brand"><img src="./favicon.svg" width="40" height="40" alt=""><div><b>ARPE</b><small>Gestão de contratos</small></div></div><nav>${[0, 7, 1, 2, 4, 8, 5, 6].map((i) => (i === 0 ? "<h5>Gestão</h5>" : i === 4 ? "<h5>Monitoramento</h5>" : "") + btn("page:" + i, names[i] + (i === 4 ? "<em>" + (alarmList().length + waiting().length) + "</em>" : ""), menus[i], page === i ? "on" : "")).join("")}</nav><div class="foot">${icon("landmark", 21)}<div><strong>UG 410201</strong><small>Pernambuco · GAP</small></div></div></aside>
+ <main><header>${btn("menu", icon("menu"), "", "hamb")}<span class="crumb">Gestão contratual ${icon("chevron-right", 15)} <b>${names[page]}</b></span><div class="tools">${btn("collapseGap","Menu","","gapDesktop")}${btn("darkGap","Tema")}<label>Exercício<select id="year">${Array.from({ length: 16 }, (_, i) => opt(2020 + i, 2020 + i, year)).join("")}</select></label><label>Corte<input type="date" id="day" max="${hoje()}" value="${day}"></label>${btn("page:4", icon("bell", 21) + "<i></i>", "", "bell")}</div></header>
+ <article>${offline ? '<div class="alert red">Base indisponível. Carga inicial em modo de consulta. Recarregue para editar.</div>' : '<div class="alert">Edições locais • Extratos sem atualização automática • UG parcial <button data-do="exportbase">Exportar base</button> <button data-do="resetbase">Descartar edições locais</button></div>'}
+ <div class="heading"><div><h1>${names[page]}</h1><p>${["Vigências e execução dos contratos da ARPE", "Consulte os instrumentos e a execução de cada contrato.", "Notas vinculadas e saldos até " + date(day), "Necessidade de empenho da GAP em " + year, "Vencimentos até 90 dias e divergências entre fontes", "Demonstrativos e documentos para conferência", "Consulta periódica ao Tome Conta e controle de alterações", "Contratos, prazos e planejamento orçamentário da GAP", "Entregas imediatas e arquivo financeiro"][page]}</p></div><div class="actions">${page === 6 ? "" : page === 7 ? btn("new","Novo contrato","plus") : page === 3 ? btn("request", "Gerar CI", "file-text", "primary") : btn("excel", "Exportar Excel", "download") + (page <= 1 || page === 7 ? btn("new", "Novo contrato", "plus", "primary") : "")}</div></div>
+ ${[overview, () => '<div class="search"><input id="gapSearch" placeholder="Buscar contrato, empresa ou categoria"></div><div id="gapResults">'+contractsGap()+'</div>', ()=>linksGap()+finance(), opening, ()=>alertsPanel()+alarms(), reportHome, adminGap, dash, entregas][page]()}</article></main>`;
 }
 function dashboard() {
   const rel = cs.filter((c) => c.start <= day && c.end >= day),
@@ -263,7 +265,7 @@ const fold = (s) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 function table() {
-  let list = cs.filter(
+  let list = cs.filter(c=>page!==3||c.start<year+"-01-01"&&c.end>=year+"-01-01").filter(
     (c) =>
       fold(
         [
@@ -352,7 +354,7 @@ function opening() {
       ["Sem cálculo bruto", cs.filter((c) => c.gross == null).length],
       ["Selecionados", checked.size],
     ]) +
-    '<p class="notice">Selecione os contratos para gerar a minuta. Cada contrato gera uma minuta. Lacunas e valores não validados permanecem sinalizados.</p>' +
+    '<p class="notice">Selecione o novo exercício no topo e marque os contratos para uma CI única. Pendências ficam fora do total.</p>' +
     tableBlock()
   );
 }
@@ -498,7 +500,7 @@ function detail() {
   const m = c.map,
     t = c.tce;
   let intro = `${c.archive.immediate ? '<div class="notice">Entrega imediata · ' + esc(c.archive.reason) + " · " + esc(c.archive.why) + "</div>" : ""}<h2>${esc(c.company)}</h2><p>${esc(c.cnpj)} · ${esc(c.obj || "Objeto pendente")}</p>
- ${c.a.days <= 90 ? `<div class="alert ${c.a.level}">${icon("bell")}<b>Fim de vigência · ${date(c.end)} · ${c.a.label}</b></div>` : ""}
+ ${bar(c)}${c.qual.renew && c.a.days <= 90 ? `<div class="alert ${c.a.level}">${icon("bell")}<b>Fim de vigência · ${date(c.end)} · ${c.a.label}</b></div>` : ""}
  <div class="tabs">${stages.map((s, i) => btn("tab:" + i, s, "", tab === i ? "on" : "")).join("")}</div>`;
   const head = (title, k) =>
     `<div class="row"><h3>${title}</h3>${btn("form:" + k, "Adicionar", "plus", "text")}</div>`;
@@ -543,7 +545,7 @@ function detail() {
       ["Cobertura", money(c.cover)],
       ["Líquido", money(c.net)],
       ["Saldo contratual", money(c.balance)],
-    ])}${head("Parcelas e preços", "items")}<p>Ao mudar o preço, encerre o trecho anterior na véspera do efeito financeiro e cadastre o novo preço no mesmo grupo. Use códigos distintos para vincular a cobertura de cada trecho.</p>${c.mem.map((x, i) => `<div class="entry"><div><b>${esc(x.key)} · ${esc(x.type)} · ${money(x.price)}</b><p>${date(x.begin)} a ${date(x.finish)}<br>${x.from ? date(x.from) + " a " + date(x.to) + " · " + (x.type === "Mensal" ? x.months + " meses e " + x.days + " dias" : "Saldo " + money(x.remaining)) : "Fora do exercício"} · Bruto ${money(x.gross)}${x.retro != null ? " · Retroativo incluído " + money(x.retro) : ""}<br>Cobertura ${money(x.cover)} · Excesso ${money(x.excess)} · Líquido ${money(x.net)}</p><small>${esc(x.source)}</small></div>${edit("items", i)}</div>`).join("")}<p>Insuficiência contratual · ${money(c.gap)}</p>${btn("form:base", "Informar saldo e medição", "pencil")}`;
+    ])}${(c.control?.auto?"<h3>Parcelas da memória de cálculo</h3>":head("Parcelas e preços", "items"))}<p>Ao mudar o preço, encerre o trecho anterior na véspera do efeito financeiro e cadastre o novo preço no mesmo grupo. Use códigos distintos para vincular a cobertura de cada trecho.</p>${c.mem.map((x, i) => `<div class="entry"><div><b>${esc(x.key)} · ${esc(x.type)} · ${money(x.price)}</b><p>${date(x.begin)} a ${date(x.finish)}<br>${x.from ? date(x.from) + " a " + date(x.to) + " · " + (x.type === "Mensal" ? x.months + " meses e " + x.days + " dias" : "Saldo " + money(x.remaining)) : "Fora do exercício"} · Bruto ${money(x.gross)}${x.retro != null ? " · Retroativo incluído " + money(x.retro) : ""}<br>Cobertura ${money(x.cover)} · Excesso ${money(x.excess)} · Líquido ${money(x.net)}</p><small>${esc(x.source)}</small></div>${c.control?.auto?"":edit("items", i)}</div>`).join("")}<p>Insuficiência contratual · ${money(c.gap)}</p>${btn("form:base", "Informar saldo e medição", "pencil")}`;
   if (tab === 3)
     body =
       painelPE([c]) +
@@ -570,7 +572,7 @@ function detail() {
   if (tab === 5) panel(dialog.querySelector("#valorCt"), active, year, day, v=>save(v,"valuation"), esc);
 }
 const basic =
-  "no|Contrato*;delivery|Entrega|Automática,Imediata,Manter ativo;company|Contratada*;cnpj|CNPJ*;obj|Objeto|area;sei|Processo SEI;docCt|Doc. SEI do contrato;docAd|Doc. SEI do aditivo vigente;proc|Processo licitatório;mod|Modalidade;start|Início*|date;end|Fim*|date;original|Valor original|num;global|Global da vigência|num;total|Contratado acumulado atualizado|num;executed|Execução comprovada acumulada|num;measure|Critério e serviços ainda não liquidados|area;link|Link do contrato no Tome Conta|url";
+  "no|Contrato*;delivery|Entrega|Automática,Imediata,Manter ativo;company|Contratada*;manager|Gestor;fiscal|Fiscal;cnpj|CNPJ*;obj|Objeto|area;sei|Processo SEI;docCt|Doc. SEI do contrato;docAd|Doc. SEI do aditivo vigente;proc|Processo licitatório;mod|Modalidade;start|Início*|date;end|Fim*|date;original|Valor original|num;global|Global da vigência|num;total|Contratado acumulado atualizado|num;executed|Execução comprovada acumulada|num;measure|Critério e serviços ainda não liquidados|area;link|Link do contrato no Tome Conta|url";
 const fields = {
   base: basic,
   terms:
@@ -578,7 +580,7 @@ const fields = {
   items:
     "key|Código da parcela*;type|Tipo|Mensal,Consumo,Limite,Eventual;group|Grupo de preços;fullMonth|Cobrar cada mês iniciado por inteiro conforme instrumento|check;from|Início dos efeitos*|date;to|Fim*|date;signed|Assinatura|date;price|Mensalidade ou preço unitário|num;oldPrice|Mensalidade anterior para retroativo|num;divisor|Divisor comercial (padrão 30)|num;source|Instrumento e cláusula*|area;qty|Quantidade ou limite financeiro|num;add|Acréscimos|num;sub|Supressões|num;used|Consumo efetivo acumulado|num;year|Ano da previsão|num;forecast|Consumo futuro previsto (R$)|num;spent|Consumo anual já feito sem cobertura (R$)|num;basis|Fundamento da previsão anual|area;estimated|Estimativa a validar|check",
   notes:
-    "ne|Número da NE*;date|Emissão*|date;comp|Competência da obrigação*|month;kind|Classificação|Ordinária,Restos a pagar,DEA;original|Valor original|num;net|Líquido já apurado no portal|num;item|Código da parcela coberta|items;cover|Cobertura aplicável (R$)|num;sei|Processo SEI;ref|Instrumento;source|Histórico e fonte*|area",
+    "ne|Número da NE*;el|Elemento;sub|Subelemento;fund|Fonte;action|Ação;subaction|Subação;date|Emissão*|date;comp|Competência da obrigação*|month;kind|Classificação|Ordinária,Restos a pagar,DEA;original|Valor original|num;net|Líquido já apurado no portal|num;item|Código da parcela coberta|items;cover|Cobertura aplicável (R$)|num;sei|Processo SEI;ref|Instrumento;source|Histórico e fonte*|area",
   mov: "ne|Empenho*|notes;doc|Documento*;nf|Nota fiscal conforme histórico da OB;date|Data*|date;comp|Competência*|month;type|Movimento|Reforço,Anulação,Liquidação,Estorno de liquidação,OB,Estorno de OB,Retenção;value|Valor*|num;source|Histórico e fonte*|area",
   docs: "source|Fonte ou documento SEI*;url|Link|url;page|Cláusulas e páginas;date|Consulta*|date;read|Leitura|Extrato consultado,Íntegra lida,Indisponível;notes|Filtros, origem e limitações|area",
   issues:
@@ -610,7 +612,7 @@ function form(k, index) {
       const props = `name="${n}" ${title.endsWith("*") ? "required" : ""} ${k === "base" && active.tce && ["no", "cnpj", "start", "end", "global"].includes(n) ? "readonly" : ""}`;
       let options =
         t === "items"
-          ? ["", ...active.items.map((x) => x.key)]
+          ? ["", ...(active.control?.auto&&active.valuation?active.valuation.units:active.items).map(x=>x.key)]
           : t === "notes"
             ? active.notes.map((x) => x.ne)
             : t.split(",");
@@ -732,7 +734,9 @@ function form(k, index) {
 }
 async function save(c, k) {
   if (offline) return toast("Sem conexão com a base.");
-  if (k !== "review") c.review = "";
+  const old=raw.find(x=>x.key===c.key)
+  const fiscalOnly=k==="base"&&old&&Object.keys(c).every(key=>["manager","fiscal"].includes(key)||JSON.stringify(c[key]??"")===JSON.stringify(old[key]??""))
+  if(k!=="review"&&!fiscalOnly)c.review=""
   const key = "ct-" + c.key,
     rev = c.version || 0;
   c = JSON.parse(JSON.stringify(c,(_,value)=>maskCPF(value)));
@@ -764,6 +768,7 @@ document.addEventListener("click", async (e) => {
   if (!el) return;
   const [a, b, j] = el.dataset.do.split(":"),
     i = j == null ? undefined : +j;
+  if(["scope","bucket","qual","ack","sampleCI","copyCI","newType","matchGap"].includes(a)||a.endsWith("Gap")&&!["pendingGap","historyGap"].includes(a))return gapAction(a,b)
   if (a === "group") {
     page = ["estimate", "unknown", "Conferido"].includes(b) ? 3 : 1;
     filter = b;
@@ -772,8 +777,8 @@ document.addEventListener("click", async (e) => {
     scrollTo(0, 0);
   }
   if (a === "menu") return $("aside").classList.toggle("visible");
-  if (a === "page" || a === "month") {
-    page = a === "month" ? 1 : +b;
+  if (a === "page" || a === "month") { if(b==="3"&&a==="page"){checked.clear();year=+day.slice(0,4)+(day.slice(5,7)==="12"?1:0)}
+    page = a === "month" ? 1 : +b; if(page===1)bucket=states[0];
     q = "";
     filter = a === "month" ? "m" + b : "";
     render();
@@ -812,16 +817,12 @@ document.addEventListener("click", async (e) => {
     c[b].splice(i, 1);
     await save(c, b);
   }
-  if (a === "individual")
+  if(a==="individual")
     report(
       "request",
       cs.filter((c) => c.key === active.key),
     );
-  if (a === "request")
-    report(
-      a,
-      cs.filter((c) => checked.has(c.key)),
-    );
+  if(a==="request")return makeCI()
   if (["summary", "printalerts"].includes(a)) report(a);
   if (a === "print") window.print();
   if (a === "copy") {
@@ -869,6 +870,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("input", (e) => {
+  if(e.target.id==="gapSearch"){q=e.target.value;$("#gapResults").innerHTML=contractsGap();return}
   if (e.target.id === "search") {
     q = e.target.value;
     $("#table").innerHTML = table();
@@ -880,7 +882,7 @@ document.addEventListener("change", (e) => {
     filter = el.value;
     $("#table").innerHTML = table();
   }
-  if (el.id === "year" || el.id === "day") {
+  if (el.id === "year" || el.id === "day") { picks={};
     year = +$("#year").value;
     day = $("#day").value || hoje();
     if (day > hoje()) day = hoje();
@@ -913,6 +915,336 @@ async function init() {
     }
 
   }, 60000);
+}
+import {types,states,subject,category,ledger,stats} from "./gestao.js"
+let entries=[], picks={},scope="Contratos",bucket=states[0],filtered=[],reportRows=[],sortBy="",ascending=true
+const config=()=>db.config?.body||{categories:[],links:{}}
+const custom=()=>config().categories
+const allTypes=()=>types.concat(custom())
+const styleNames={green:"Regular",red:"Crítico",orange:"Atenção",blue:"Justificado",gray:"A conferir"}
+const statusName=c=>styleNames[c.g.ack?"blue":c.g.level]
+const ticket=c=>tag(statusName(c),c.g.ack?"blue":c.g.level)
+const critical=c=>["red","orange"].includes(c.g.level)
+const waiting=()=>carteira.filter(c=>critical(c)&&!c.g.ack)
+const fmt=n=>n==null?"A conferir":money(n)
+const percent=n=>n==null?"A conferir":n.toLocaleString("pt-BR",{maximumFractionDigits:2,minimumFractionDigits:2})+"%"
+const actions=(items)=>'<div class="actions">'+items.join("")+"</div>"
+const gotoCt=c=>btn("open:"+c.key,esc(c.no+" · "+c.company),"","text")
+const chart=(value,max)=>`<meter min="0" max="${max>0?max:1}" value="${Math.max(0,Math.min(value,max||0))}"></meter>`
+const moneyFields=["net","liq","paid"]
+import extratos from "./estado.js"
+function sourceList(){
+ const bases={...extratos}
+ for(const [key,row] of Object.entries(db))if(/^pe-\d{4}$/.test(key))bases[key.slice(3)]=row.body
+ return Object.entries(bases).flatMap(([ano,{url,rows}])=>{
+   const stamp=url.match(/_(\d{4})(\d{2})(\d{2})\.csv$/)
+   if(!stamp)return []
+   const asOf=stamp.slice(1).join("-")
+   return rows.filter(([ne])=>ne.startsWith(ano)).map(([ne,doc,hist,el,net,liq,paid])=>({
+      ne,doc,hist,el,net,liq,paid,url,asOf,kind:el==="92"?"DEA":"Do exercício"
+   }))
+ })
+}
+function prepare(){
+ const src=portfolio(db)
+ for(const t of db.tome?.body?.rows||[]){
+   const old=src.find(c=>c.key===t.key)
+   if(old){
+     old.externalObject=t.obj;old.externalEnd=t.end
+     if(t.end!==old.end||t.obj!==old.obj){old.changed=true;old.div.push("Revisar objeto e vigência do Tome Conta")}
+     continue
+   }
+   src.push({key:t.key,no:t.no,company:t.company,cnpj:t.cnpj,obj:t.obj,externalObject:t.obj,start:t.start,end:t.end,global:t.global,sei:t.sei,items:[],notes:[],mov:[],docs:[],terms:[],issues:[],div:[]})
+ }
+ return src
+}
+function manage(){
+ const links={...config().links}
+ for(const c of cs)for(const n of c.portal)links[n.ne] ||= c.key
+ entries=ledger(cs,sourceList(),links,day)
+ for(const n of entries)if(!config().links[n.ne]&&links[n.ne]&&!n.manual)n.reason="Instrumento, mapa ou histórico"
+ pending=entries.filter(n=>!n.c)
+ for(const c of cs){
+   c.portal=c.entries.filter(n=>!n.manual).map(n=>({...n,link:n.reason,kind:n.kind||"A conferir",hist:n.hist||"",dt:(n.date||n.asOf).replaceAll("-",""),url:n.url||"https://www.transparencia.pe.gov.br/"}))
+   if(c.portal.some(n=>+n.ano===year)&&c.status==="Conferido"){c.status="Pendente";c.wait.push("Conciliar empenhos do Portal");c.net=null}
+   c.qual=category(c,custom())
+   c.g=stats(c,year,day,hoje())
+   if(c.entries.some(n=>n.conflict)||c.ambiguous){c.err.push("Conferir valores e vínculo da NE");c.status="Divergência";c.net=null;c.g.need=null}
+ }
+}
+function progress(label,liq,ref){
+ const pct=ref>0&&liq!=null?100*liq/ref:null
+ return `<div class="gapProgress"><div class="row"><b>${label}</b><strong>${percent(pct)}</strong></div>
+ ${pct==null?"":chart(liq,ref)}<small>Liquidado ${fmt(liq)} · Referência ${fmt(ref)} · ${ref==null||liq==null?"A conferir":(liq>ref?"Excesso ":"Saldo ")+fmt(round(Math.abs(ref-liq)))}</small></div>`
+}
+function bar(c){
+ const g=c.g,p=g.period,h=c.control?.plans?.[year]||[]
+ return `<section class="gapCard"><div class="row"><h3>Execução · ${year}</h3>${ticket(c)}</div>
+ <small>${esc(c.qual.name)} · Corte ${date(day)} · ${c.valuation?"Memória de cálculo":"Parcelas cadastradas"} · ${h.length&&h.at(-1).value===g.budget?"Previsão aprovada em "+date(h.at(-1).date):"Previsão a validar"}</small>
+ ${progress("Planejamento anual",g.liq,g.budget)}${progress("Empenhado líquido",g.liq,g.net)}
+ <p>Necessidade adicional · ${fmt(g.need)} ${g.expected!=null?" · Cronograma "+percent(g.expected):""}</p>
+ ${g.level==="gray"?"<p>Confira valores ausentes, divergências ou referência zerada.</p>":""}
+ <details><summary>Vigência e previsões anteriores</summary>${p?progress("Vigência desde "+date(p.from),p.liq,p.due):"A conferir · valide a memória de cálculo."}
+ ${h.map(x=>"<p>"+date(x.date)+" · "+money(x.value)+" · "+esc(x.note)+"</p>").join("")}</details>
+ ${g.causes.length?"<p>"+esc(g.causes.join(" · "))+"</p>":""}
+ ${actions([btn("qual:"+c.key,"Classificação e regras"),...(critical(c)?[btn("ack:"+c.key,g.ack?"Desfazer reconhecimento":"Reconhecer e justificar","","primary")]:[])])}
+ ${(c.decisions||[]).length?`<details><summary>Histórico de justificativas</summary>${[...c.decisions].reverse().map(d=>`<p>${esc(d.year)} · ${d.undo?"Desfeito":styleNames[d.level]} · ${esc(d.author)} · ${clock(d.at)} · ${esc(d.reason)} · ${d.until?"até "+date(d.until):""}</p>`).join("")}</details>`:""}</section>`
+}
+function alertsPanel(){
+ const list=carteira.filter(critical).sort((a,b)=>Number(!!a.g.ack)-Number(!!b.g.ack))
+ return `<section><h2>Execução · ${waiting().length} pendências</h2>${list.map(c=>`<div class="row gapLine">${ticket(c)}${gotoCt(c)}<div class="fill">${esc(c.g.causes.join(" · "))}<small>${c.g.ack?esc(c.g.ack.reason):percent(c.g.pct)}</small></div>${btn("ack:"+c.key,c.g.ack?"Desfazer":"Reconhecer e justificar")}</div>`).join("")||"Nenhum desvio identificado."}</section>`
+}
+function totals(rows,k){return !rows.length||rows.some(n=>n[k]==null||n.conflict)?null:soma(rows,n=>n[k])}
+function overview(){
+ const a=alarmList(),changes=Object.entries(db).filter(([k])=>k.startsWith("ct-")).map(([,r])=>r).sort((a,b)=>String(b.updated).localeCompare(a.updated))
+ const r=entries.filter(n=>n.c&&+n.ano===year).map(projection)
+ const needs=cs.filter(c=>c.g.need>0)
+ const list=(title,arr,desc,i)=>`<section><div class="row"><h3>${title} · ${arr.length}</h3>${btn("page:"+i,"Ver todos","","text")}</div>${arr.slice(0,5).map(c=>`<div class="gapLine">${gotoCt(c)}<small>${esc(desc(c))}</small></div>`).join("")||"Sem registros"}</section>`
+ return `<div class="gapHero"><small>GAP  /  UG 410201  /  ${year}</small><h2>Central de trabalho</h2><p>${cs.length} contratos em acompanhamento · ${waiting().length} alertas financeiros pendentes</p></div>
+ ${mini([["Empenhado líquido",fmt(totals(r,"net"))],["Liquidado",fmt(totals(r,"liq"))],["Pago",fmt(totals(r,"paid"))],["Necessidade apurada",needs.length?fmt(soma(needs,c=>c.g.need)):"—"]])}
+ <div class="shortcuts">${[7,1,2,4,8,5,6].map(i=>btn("page:"+i,names[i],menus[i])).join("")}</div>
+ <div class="gapCols">${list("Vigências",a,c=>date(c.end)+" · "+c.a.label,4)}${list("Alertas financeiros",waiting(),c=>c.g.causes.join(" · "),4)}
+ ${list("Empenhos necessários",needs,c=>money(c.g.need),3)}
+ <section><h3>Últimas alterações</h3>${changes.slice(0,5).map(r=>`<div class="gapLine">${btn("open:"+r.body.key,esc(r.body.no),"","text")} · ${esc(r.author)}<small>${clock(r.updated)} · Revisão ${r.rev}</small></div>`).join("")||"Sem alterações registradas"}</section></div>${sources()}`
+}
+function sources(){
+ return '<section><h2>Fontes</h2><p>Extratos publicados, sem atualização automática. A cobertura da UG pode ser parcial. A data do extrato não indica a emissão da nota.</p>'+links()+'</section>'
+}
+const dimensions={contract:"Contrato",company:"Fornecedor",category:"Classificação",el:"Elemento",sub:"Subelemento",fund:"Fonte",action:"Ação",subaction:"Subação",fiscal:"Fiscal",manager:"Gestor",state:"Situação contratual",financial:"Execução financeira",kind:"Tipo de despesa"}
+const detailCols=["ne","date",...Object.keys(dimensions),...moneyFields]
+const headings={...dimensions,ne:"Nota de empenho",date:"Emissão",net:"Empenhado",liq:"Liquidado",paid:"Pago"}
+function projection(n){
+ const c=n.c
+ return {...n,liq:n.yearLiq??n.liq,paid:n.yearPaid??n.paid,contract:c?.no||"Sem vínculo",company:c?.company||n.supplier||n.doc,category:c?.qual.name,state:c?.g.state,
+ fiscal:c?.fiscal,manager:c?.manager,financial:c?statusName(c):"Sem vínculo",kind:n.kind||"A conferir"}
+}
+const val=(n,k)=>String(n[k]||"Não informado")
+function matches(n){
+ return Object.entries(picks).every(([k,v])=>!v||(k==="from"?n.date>=v:k==="to"?n.date<=v:val(n,k)===v))
+}
+function dash(){
+ const rows=entries.filter(n=>+n.ano===year&&(scope==="UG 410201"||n.c&&!["DEA","Restos a pagar"].includes(n.kind))).map(projection)
+ const seen=new Set(rows.map(n=>n.c))
+ for(const c of carteira)if(!seen.has(c))rows.push(projection({c}))
+ filtered=rows.filter(matches)
+ const contracts=[...new Set(filtered.map(n=>n.c).filter(Boolean))]
+ const detail=filtered.filter(n=>n.ne).sort((a,b)=>(ascending?1:-1)*String(a[sortBy]??"").localeCompare(String(b[sortBy]??""),"pt-BR",{numeric:true}))
+ const numbers=moneyFields.map(k=>totals(detail,k)),[net,liq,paid]=numbers
+ const fine=["el","sub","fund","action","subaction","from","to","kind"].some(k=>picks[k])
+ const budget=!fine&&scope==="Contratos"&&contracts.length&&contracts.every(c=>c.g.budget!=null)?soma(contracts,c=>c.g.budget):null
+ const diff=(a,b)=>a==null||b==null?"A conferir":fmt(round(a-b))
+ const cells=detail.map(n=>detailCols.map(k=>moneyFields.includes(k)?(n.conflict?"Divergência":n[k]??"A conferir"):val(n,k)))
+ reportRows=[detailCols.map(k=>headings[k]),...cells]
+ const groups=(data,k)=>[...new Set(data.map(n=>val(n,k)))].sort().map(label=>[label,data.filter(n=>val(n,k)===label)])
+ const split=(data,k)=>groups(data,k).map(([label,part])=>{
+ const amt=totals(part,"liq")
+ return `<details class="gapLine"><summary>${esc(label)} · ${fmt(amt)} · ${percent(liq>0&&amt!=null?100*amt/liq:null)}</summary>
+ ${chart(amt||0,liq)}<small>Empenhado ${fmt(totals(part,"net"))} · Pago ${fmt(totals(part,"paid"))}</small>
+ ${k==="el"?split(part,"sub"):part.map(n=>`<p>${n.c?gotoCt(n.c):"Sem vínculo"} · ${esc(n.ne)} · ${fmt(n.liq)}</p>`).join("")}</details>`
+ }).join("")
+ const times=[["Vencidos",-Infinity,-1],["Até 30 dias",0,30],["31 a 60 dias",31,60],["61 a 90 dias",61,90],["Mais de 90 dias",91,Infinity]]
+ const ongoing=contracts.filter(c=>c.qual.renew&&c.g.state!==states[2])
+ return `<section class="gapFilters">${actions(["Contratos","UG 410201"].map((s,i)=>btn("scope:"+i,s,"",scope===s?"primary":"")).concat([btn("resetGap","Limpar filtros"),btn("xlsGap","Excel"),btn("pdfGap","Imprimir / PDF")]))}
+ <details><summary>Filtros combinados · ${Object.values(picks).filter(Boolean).length} aplicados</summary><div class="gapFields">
+ ${["from","to"].map((k,i)=>`<label>Emissão ${i?"até":"desde"}<input type="date" data-pick="${k}" value="${esc(picks[k])}"></label>`).join("")}
+ ${Object.entries(dimensions).map(([k,t])=>`<label>${t}<select data-pick="${k}">${opt("","Todos",picks[k])}${groups(rows,k).map(([v])=>opt(v,v,picks[k])).join("")}</select></label>`).join("")}</div></details></section>
+ <p>${esc(scope)} · ${year} · ${contracts.length} contratos · ${detail.length} notas · Corte ${date(day)} · ${esc(Object.entries(picks).filter(([,v])=>v).map(([k,v])=>(dimensions[k]||k)+" "+v).join(" / "))}</p>
+ ${scope!=="Contratos"?"<p>Recorte da UG conforme carga disponível, incluindo notas sem vínculo. Confira a abrangência na fonte.</p>":""}
+ ${mini([["Planejado",fmt(budget)],["Empenhado",fmt(net)],["Liquidado",fmt(liq)],["Pago",fmt(paid)],["Planejado − empenhado",diff(budget,net)],["A liquidar",diff(net,liq)],["A pagar",diff(liq,paid)]])}
+ ${fine?"<p>Planejamento sem rateio para este filtro.</p>":""}
+ <div class="gapCols"><section><h2>Vigências monitoradas</h2>${times.map(([label,min,max])=>{
+ const sub=ongoing.filter(c=>c.a.days>=min&&c.a.days<=max)
+ return `<details><summary>${label} · ${sub.length}</summary>${sub.map(c=>`<p>${gotoCt(c)} · ${date(c.end)}</p>`).join("")}</details>${chart(sub.length,ongoing.length)}`
+ }).join("")}<h3>Vencimentos em ${year}</h3><div class="monthsGap">${months.map((m,i)=>{
+ const arr=ongoing.filter(c=>c.end.startsWith(year+"-"+String(i+1).padStart(2,"0")))
+ return btn("calGap:"+i,m+" · "+arr.length)
+ }).join("")}</div></section>
+ <section><h2>Execução financeira</h2>${progress("Liquidado / planejado",liq,budget)}${progress("Liquidado / empenhado",liq,net)}${progress("Pago / liquidado",paid,liq)}</section></div>
+ <section><h2>Natureza da despesa · participação no liquidado</h2>${split(detail,"el")||"Sem notas neste recorte"}</section>
+ <section><h2>Detalhamento por empenho</h2>${grid(detailCols.map(k=>btn("orderGap:"+k,headings[k]+(sortBy===k?ascending?" ↑":" ↓":""),"","text")),cells.map((row,i)=>"<tr>"+row.map((v,j)=>"<td>"+(j===2&&detail[i].c?gotoCt(detail[i].c):typeof v==="number"?money(v):esc(v))+"</td>").join("")+"</tr>").join(""))}</section>`
+}
+function gapForm(title,html,submit){
+ modal(title,`<form id="gapForm"><div class="gapFields">${html}</div><p role="alert"></p><button class="primary">Confirmar</button></form>`)
+ const f=$("#gapForm")
+ f.onsubmit=async e=>{
+   e.preventDefault()
+   try{await submit(Object.fromEntries(new FormData(f)))}catch(err){f.querySelector("p").textContent=err.message}
+ }
+}
+const fieldGap=(name,label,value="",type="text",extra="")=>`<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`
+const checkGap=(name,label,v)=>fieldGap(name,label,"sim","checkbox",v?"checked":"")
+const optionsGap=(name,label,values,v)=>`<label>${label}<select name="${name}">${values.map(x=>opt(x,x||"Automático",v)).join("")}</select></label>`
+async function saveConfig(body){
+ try{
+   db.config=await api({key:"config",rev:db.config?.rev||0,body})
+   dialog.close();render();toast("Configuração salva.")
+ }catch(e){
+   if(e.current){db.config=e.current;throw Error("Configuração alterada por outra pessoa. Recarregue e confira antes de reaplicar.")}
+   throw e
+ }
+}
+function reviewAlert(c){
+ const g=c.g,undo=!!g.ack
+ const original=structuredClone(raw.find(x=>x.key===c.key))
+ gapForm((undo?"Desfazer reconhecimento":"Reconhecer e justificar")+" · "+c.no,
+ `<div>${ticket(c)} ${esc(g.causes.join(" · "))}</div>`+fieldGap("reason","Justificativa","","text","required")+
+ (undo?"":fieldGap("until","Reavaliar em","","date",'required min="'+hoje()+'"'))+fieldGap("sei","Documento SEI (opcional)"),async data=>{
+   if(!data.reason.trim()||!undo&&data.until<=hoje())throw Error("Informe o motivo e uma data futura.")
+   original.decisions=[...(original.decisions||[]),{...data,author:"Local",at:new Date().toISOString(),undo,year,level:g.level,signature:g.fingerprint}]
+   await save(original,"review")
+ })
+}
+function qualify(c){
+ const original=structuredClone(raw.find(x=>x.key===c.key))
+ const ctl=c.control||{}
+ const suggested=c.qual.suggestion
+ const schedule=ctl.schedules?.[year]||[]
+ gapForm("Regras · "+c.no,
+ `<div>Sugestão · ${esc(suggested||"A classificar")}<small>${esc(c.archive.immediate?c.archive.why:"Objeto analisado · "+(c.externalObject||c.obj||"Ausente"))}</small>${ctl.subject&&ctl.subject!==subject(c)?"Objeto alterado. Revise a classificação.":""}</div>`+
+ optionsGap("category","Classificação confirmada",["A classificar",...allTypes().map(t=>t.name)],c.qual.name)+
+ fieldGap("margin","Desvio em pontos percentuais",ctl.margin??10,"number",'required min="0" max="100" step="0.01"')+
+ `<label>Cronograma acumulado de ${year} · uma linha por data e percentual<textarea name="schedule" placeholder="${year}-06-30 50" rows="5">${esc(schedule.map(x=>x.date+" "+x.pct).join("\n"))}</textarea></label>`+
+ checkGap("linear","Usar parcelas mensais uniformes confirmadas neste exercício",false)+
+ optionsGap("override","Situação da carteira",["",...states],ctl.override)+
+ fieldGap("rollover","Saldo de materiais e cobertura anterior conferidos · referência em "+year,c.rollover?.[year])+
+ checkGap("finished","Objeto concluído",ctl.finished)+fieldGap("why","Justificativa da alteração de situação",ctl.why)+
+ checkGap("approve","Aprovar previsão anual de "+fmt(c.g.budget),false)+fieldGap("note","Referência da aprovação")+
+ (c.valuation?checkGap("auto","Usar a memória por unidade na abertura do exercício",ctl.auto):""),
+ async d=>{
+   let schedule=[]
+   if(d.linear){
+     if(!allTypes().find(t=>t.name===d.category)?.uniform||!c.g.budget)throw Error("Confirme uma categoria com consumo uniforme e previsão válida.")
+     const from=Math.max(Date.parse(c.start),Date.UTC(year,0,1)),to=Math.min(Date.parse(c.end),Date.UTC(year+1,0,0))
+     const months=Array.from({length:12},(_,i)=>Math.min(to,Date.UTC(year,i+1,0))).filter((x,i,a)=>x>=from&&a.indexOf(x)===i)
+     schedule=months.map((x,i)=>({date:new Date(x).toISOString().slice(0,10),pct:round(100*(i+1)/months.length)}))
+   }else for(const line of d.schedule.trim().split("\n").filter(Boolean)){
+     const [dt,pct,...rest]=line.trim().split(/\s+/),p=Number(pct?.replace(",","."))
+     if(rest.length||!dt.startsWith(year+"-")||!isFinite(Date.parse(dt))||new Date(dt).toISOString().slice(0,10)!==dt||dt<c.start||dt>c.end||!Number.isFinite(p)||p<0||p>100||dt<=schedule.at(-1)?.date||p<schedule.at(-1)?.pct)throw Error("Confira a sequência de datas e percentuais acumulados.")
+     schedule.push({date:dt,pct:p})
+   }
+   if((d.override||ctl.override||!!d.finished!==!!ctl.finished)&&!d.why.trim())throw Error("Justifique a alteração de situação.")
+   const plans=structuredClone(ctl.plans||{})
+   if(d.approve){
+     if(c.g.budget==null||!d.note.trim())throw Error("Confira a previsão e indique a referência.")
+     ;(plans[year]??=[]).push({value:c.g.budget,date:hoje(),note:d.note})
+   }
+   original.rollover={...original.rollover,[year]:d.rollover.trim()}
+   original.control={...ctl,category:d.category,subject:subject(c),margin:+d.margin,finished:!!d.finished,override:d.override,why:d.why,auto:!!d.auto,plans,schedules:{...ctl.schedules,[year]:schedule}}
+   await save(original,"control")
+ })
+}
+function adminGap(){
+ return `<section><div class="row"><h2>Classificações</h2>${btn("newType","Nova classificação","plus")}</div>
+ ${grid(["Categoria","Monitorar vigência","Ritmo uniforme permitido"],allTypes().map(t=>`<tr><td>${esc(t.name)}</td><td>${t.renew?"Sim":"Não"}</td><td>${t.uniform?"Sim":"Não"}</td></tr>`).join(""))}</section>${sources()}`
+}
+function linksGap(){
+ const unlinked=entries.filter(n=>!n.manual&&+n.ano===year)
+ return `<section><h2>Vínculos do Portal · ${year}</h2>${grid(["NE","Situação","Candidatos","Revisão"],unlinked.map(n=>`<tr><td>${esc(n.ne)}</td><td>${n.c?esc(n.c.no+" · "+n.reason):"A conferir"}</td><td>${esc(n.choices.map(c=>c.no).join(", "))}</td><td>${btn("matchGap:"+n.ne,"Revisar")}</td></tr>`).join(""))}</section>`
+}
+function contractsGap(){
+ return `<section>${actions(states.map((s,i)=>btn("bucket:"+i,s+" · "+carteira.filter(c=>c.g.state===s).length,"",s===bucket?"primary":"")))}
+ ${grid(["Contrato","Classificação","Vigência","Execução","Regras"],carteira.filter(c=>c.g.state===bucket&&fold([c.company,c.no,c.obj,c.qual.name].join(" ")).includes(fold(q))).map(c=>`<tr><td>${gotoCt(c)}</td><td>${esc(c.qual.name)}</td><td>${date(c.end)}</td><td>${ticket(c)} ${percent(c.g.pct)}</td><td>${btn("qual:"+c.key,"Revisar")}</td></tr>`).join(""))}</section>`
+}
+async function gapAction(a,b){
+ if(a==="sampleCI")return makeCI(true)
+ if(a==="copyCI"){try{const node=$("#ciGap");await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([node.outerHTML],{type:"text/html"}),"text/plain":new Blob([node.innerText],{type:"text/plain"})})]);toast("CI copiada.")}catch{toast("Selecione a CI e copie pelo navegador.")}}
+ const c=carteira.find(x=>x.key===b)
+ if(a==="bucket"){bucket=states[+b];render()}
+ if(a==="scope"){scope=["Contratos","UG 410201"][+b];render()}
+ if(a==="resetGap"){picks={};render()}
+ if(a==="orderGap"){ascending=sortBy!==b||!ascending;sortBy=b;render()}
+ if(a==="calGap"){
+   const contracts=[...new Set(filtered.map(n=>n.c).filter(c=>c&&c.qual.renew&&c.g.state!==states[2]&&c.end.startsWith(year+"-"+String(+b+1).padStart(2,"0"))))]
+   modal(months[+b]+" · "+year,contracts.map(c=>`<p>${gotoCt(c)} · ${date(c.end)}</p>`).join("")||"Sem vencimentos.")
+ }
+ if(a==="qual")qualify(c)
+ if(a==="ack")reviewAlert(c)
+ if(a==="newType")gapForm("Nova classificação",fieldGap("name","Nome","","text","required")+checkGap("renew","Monitorar vigência",true)+checkGap("uniform","Permitir cronograma uniforme",false),d=>{
+   const name=d.name.trim()
+   if(!name||allTypes().some(t=>fold(t.name)===fold(name)))throw Error("Informe um nome único.")
+   return saveConfig({...config(),categories:[...custom(),{name,renew:!!d.renew,uniform:!!d.uniform}]})
+ })
+ if(a==="matchGap"){
+   const n=entries.find(x=>x.ne===b)
+   gapForm("Vincular "+b,`<p>${esc(n.hist)}</p><label>Contrato<select name="id">${opt("","Reavaliar automaticamente",config().links[b])}${carteira.map(x=>opt(x.key,x.no+" · "+x.company,config().links[b])).join("")}</select></label>`,d=>saveConfig({...config(),links:{...config().links,[b]:d.id}}))
+ }
+ if(a==="darkGap"||a==="collapseGap"){
+   const cl=a==="darkGap"?"night":"compact"
+   sessionStorage.setItem("gap-"+cl,document.body.classList.toggle(cl)?"1":"0")
+ }
+ if(a==="pdfGap"){
+   const opened=[...document.querySelectorAll("main details:not([open])")]
+   opened.forEach(x=>x.open=true);window.print();opened.forEach(x=>x.open=false)
+ }
+ if(a==="xlsGap"){
+   const {filteredBook}=await import("./excel.js")
+   download("GAP_"+year+".xlsx",filteredBook(reportRows),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+ }
+}
+for(const cl of ["night","compact"])if(sessionStorage.getItem("gap-"+cl)==="1")document.body.classList.add(cl)
+document.addEventListener("change",e=>{
+ const k=e.target.dataset.pick
+ if(k){picks[k]=e.target.value;render();document.querySelector(".gapFilters details").open=true}
+})
+
+const ciColumns=["Contrato","Objeto","Vigência","Período em ","Mensal","Previsão bruta","Já coberto","A empenhar"]
+function analyzeOpening(c,y){
+ const start=y+"-01-01",end=y+"-12-31"
+ const spans=c.mem.filter(i=>i.from)
+ const fixed=spans.filter(i=>i.type==="Mensal")
+ const unit=c.qual.name
+ const missing=[]
+ const pendingMaterial=["Pronta entrega","Fornecimento parcelado de materiais"].includes(unit)
+ if(c.start>=start||c.end<start||c.g.state===states[2])missing.push("Fora da vigência de passagem")
+ if(unit==="A classificar")missing.push("Confirmar classificação")
+ if(c.status!=="Conferido"||c.g.need==null||!spans.length)missing.push(c.err[0]||c.wait[0]||"Validar cálculo")
+ if(!c.obj||!c.docCt)missing.push("Completar objeto e documento SEI")
+ if(c.nes.some(n=>n.date<start&&n.left>0)||c.entries.some(n=>+n.ano<y&&n.net>n.liq)){
+   if(!c.rollover?.[y])missing.push("Conferir saldos de empenhos anteriores")
+ }
+ if(pendingMaterial&&!c.rollover?.[y])missing.push("Conferir quantidade pendente e cobertura anterior")
+ if(c.entries.some(n=>!n.manual&&+n.ano===y))missing.push("Conciliar cobertura do Portal")
+ if(c.g.need<=0)missing.push("Sem necessidade apurada")
+ const gross=c.g.budget,need=c.g.need
+ if(need>gross)missing.push("Revisar rateio")
+ const from=spans.map(i=>i.from).sort()[0]||start,to=spans.map(i=>i.to).sort().at(-1)||end
+ let monthly=null
+ if(["Serviço contínuo","Locação"].includes(unit)){
+   if(c.valuation&&c.control?.auto)monthly=Number(calculate(c.valuation,y,to).monthly)/100
+   else if(fixed.length&&fixed.every(i=>i.from===fixed[0].from&&i.to===fixed[0].to))monthly=soma(fixed,i=>i.price)
+   else if(fixed.length)monthly="Conforme memória"
+   else missing.push("Mensalidade pendente")
+ }
+ return {c,missing,values:[c.no+" · "+c.company,c.obj,date(c.start)+" a "+date(c.end),date(from)+" a "+date(to),monthly,gross,round(gross-need),need]}
+}
+function makeCI(sample=false){
+ const y=sample?2027:year
+ const picked=carteira.filter(c=>checked.has(c.key)).map(c=>analyzeOpening(c,y))
+ const blocked=sample?[]:picked.filter(x=>x.missing.length)
+ const valid=sample?[]:picked.filter(x=>!x.missing.length)
+ const rows=sample?[
+ ["001/2026","Limpeza contínua","01/07/2026 a 30/06/2027","Jan–jun",10500,63000,0,63000],
+ ["002/2026","Manutenção sob demanda","01/10/2026 a 30/09/2027","Jan–set",null,40000,5000,35000],
+ ["003/2026","Papel A4 · 200 resmas pendentes a R$ 30,00","01/11/2026 a 28/02/2027","Jan–fev",null,6000,0,6000]
+ ]:valid.map(x=>x.values)
+ if(!sample&&!picked.length)return toast("Selecione os contratos da abertura.")
+ const totals=[5,6,7].map(k=>soma(rows,r=>r[k]))
+ const table=grid(ciColumns.map((x,i)=>i===3?x+y:x),rows.map(row=>"<tr>"+row.map(v=>"<td>"+(typeof v==="number"?money(v):esc(v??"—"))+"</td>").join("")+"</tr>").join("")+
+ '<tr><td colspan="5"><b>Total</b></td>'+totals.map(v=>"<td><b>"+money(v)+"</b></td>").join("")+"</tr>")
+ const body=`<div class="paper ciGap" id="ciGap">
+ <small>ARPE · GAP · ${sample?"EXEMPLO FICTÍCIO":"MINUTA PARA CONFERÊNCIA"}</small>
+ <h2>Comunicação Interna · Abertura do exercício de ${y}</h2>
+ <p>À Gerência Orçamentária, Financeira e Contábil<br>À CAF, para ciência</p>
+ <p><b>Assunto – Solicitação de empenhos para os contratos vigentes em ${y}</b></p>
+ <p>Solicitamos a emissão das notas de empenho à conta das dotações orçamentárias de ${y}, no valor total de <b>${money(totals[2])}</b>, para custear as obrigações relacionadas no quadro abaixo. Os valores consideram o período de execução no novo exercício, as entregas pendentes e a cobertura válida já identificada.</p>
+ ${table}<p>Para os serviços contínuos, a coluna mensal indica a remuneração de referência. Para despesas sob demanda e materiais, a previsão considera o consumo estimado ou o saldo de entrega conferido.</p>
+ ${valid.map(({c})=>`<p>${esc(c.no)} · Processo SEI ${esc(c.sei)} · Contrato ${esc(c.docCt)} ${c.docAd?"· Aditivo "+esc(c.docAd):""} ${esc(c.rollover?.[y]||"")}</p>`).join("")}
+ <p>Atenciosamente,</p><p>Gerência responsável</p></div>`
+ modal("Reempenhamento · "+y,(rows.length?actions([btn("print","Imprimir / PDF"),btn("copyCI","Copiar CI")])+body:"<p>Nenhuma linha apta para solicitação.</p>")+
+ (blocked.length?'<div class="notice noPrint">Fora do pedido · '+blocked.map(x=>esc(x.c.no+" — "+x.missing.join(" · "))).join("<br>")+"</div>":""),"ciModal")
+}
+function reportHome(){
+ return `<section><h2>Abertura do exercício</h2><p>Selecione a vigência de passagem para emitir uma CI consolidada com a dotação do novo exercício.</p>${actions([btn("page:3","Abrir seleção","","primary"),btn("sampleCI","Exemplo de CI · 2027")])}</section>`+reports()
 }
 init();
 
@@ -1057,7 +1389,7 @@ function painelPE(list, all = false) {
     rows
       .map(
         (n) =>
-          `<tr><td>${esc(n.c.no)}</td><td>${esc(n.ne)}<small>${n.kind}</small></td><td>${money(n.net)}</td><td>${money(n.liq)}</td><td>${money(n.paid)}</td><td><details><summary>${esc(n.link)}</summary><p style="white-space:normal;width:310px">${esc(n.hist)}</p>${link(n.url, "CSV estadual")}</details></td></tr>`,
+          `<tr><td>${esc(n.c.no)}</td><td>${esc(n.ne)}<small>${esc(n.kind)}</small></td><td>${money(n.net)}</td><td>${money(n.liq)}</td><td>${money(n.paid)}</td><td><details><summary>${esc(n.link)}</summary><p style="white-space:normal;width:310px">${esc(n.hist)}</p>${link(n.url, "CSV estadual")}</details></td></tr>`,
       )
       .join(""),
   );

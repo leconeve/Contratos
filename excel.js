@@ -496,3 +496,31 @@ export function workbook(cs, y, cut) {
   return zipSync(files);
 }
 
+
+export function filteredBook(rows){const names=["Execução"],data=[rows]
+  const files = {},
+    add = (path, s) =>
+      (files[path] = strToU8(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + s,
+      ));
+  const rels = (a) =>
+    `<Relationships xmlns="${ns}package/2006/relationships">${a.map(([k, t], j) => `<Relationship Id="rId${j + 1}" Type="${rel}/${k}" Target="${t}"/>`).join("")}</Relationships>`;
+  const paths = names.map((_, i) => "worksheets/sheet" + (i + 1) + ".xml");
+  add("_rels/.rels", rels([["officeDocument", "xl/workbook.xml"]]));
+  add(
+    "xl/_rels/workbook.xml.rels",
+    rels([...paths.map((s) => ["worksheet", s]), ["styles", "styles.xml"]]),
+  );
+  add("xl/styles.xml", styles());
+  add(
+    "xl/workbook.xml",
+    `<workbook xmlns="${main}" xmlns:r="${rel}"><sheets>${names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
+  );
+  add(
+    "[Content_Types].xml",
+    `<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...paths, "styles.xml", "workbook.xml"].map((s, i) => `<Override PartName="/xl/${s}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${i < 1 ? "worksheet" : i === 1 ? "styles" : "sheet.main"}+xml"/>`).join("")}</Types>`,
+  );
+  data.forEach((r, i) => add("xl/" + paths[i], xml(r, 2)));
+  return zipSync(files);
+}
+
