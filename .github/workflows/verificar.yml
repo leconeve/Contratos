@@ -2,7 +2,7 @@ name: Verificar GAP
 on:
   pull_request:
   push:
-    branches: ["piloto/**", main]
+    branches: ["piloto/**", "homologacao/**", main]
 permissions:
   contents: read
 jobs:
@@ -18,3 +18,5 @@ jobs:
       - run: node --check main.js && node --check piloto/worker.mjs
       - run: node valor-periodo.test.mjs
       - run: node piloto/test.mjs
+
+      - run: node piloto/gestao.test.mjs
