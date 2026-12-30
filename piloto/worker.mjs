@@ -1,7 +1,9 @@
+import {sync} from "./fontes.mjs"
 import {createRemoteJWKSet,jwtVerify} from "jose"
 import {allowed,api} from "./api.mjs"
 let keys
 export default {
+ async scheduled(event,env){await sync(env,"Agendamento GAP")},
  async fetch(req,env){
    let email
    try{
@@ -14,6 +16,10 @@ export default {
      email=payload.email
      if(!allowed(email,env.GAP_EMAILS))throw Error()
    }catch{return new Response("Acesso negado",{status:403})}
+   if(new URL(req.url).pathname==="/api/sync"){
+     if(req.method!=="POST"||req.headers.get("Origin")!==new URL(req.url).origin)return new Response(null,{status:403})
+     return Response.json(await sync(env,email))
+   }
    if(new URL(req.url).pathname.startsWith("/api/"))return api(req,env.DB,email)
    const asset=await env.ASSETS.fetch(req)
    const response=new Response(asset.body,asset)
