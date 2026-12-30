@@ -1,3 +1,4 @@
+import { calculate, panel } from "./valor-periodo.js";
 import { reconcile, fiscal } from "./baixas.js";
 let carteira = [],
   arquivo = [];
@@ -90,6 +91,7 @@ const stages = [
   "Cálculo",
   "Financeiro",
   "Fontes e validação",
+  "Valor e limites",
 ];
 let db = {},
   cs = [],
@@ -140,7 +142,28 @@ async function api(payload) {
 }
 function recalc() {
   raw = portfolio(db);
-  cs = compute(raw, year, day);
+  cs = raw.map(c => {
+    if (!c.valuation) return c;
+    try {
+      const v = c.valuation, r = calculate(v, year, day);
+      const all = calculate(v, year);
+      const current = r.from === v.period && day >= c.start && !c.changed &&
+        c.start === v.start && Date.parse(c.end)+86400000 === Date.parse(all.until);
+      if (!current) return {...c, valuationPending:true, total:null};
+      return {...c, global:Number(r.full)/100, total:Number(r.due)/100,
+        executed:Number(v.spent.replace(",",".")), measure:v.source,
+        expectedAnnual:Number(all.annual)/100};
+    } catch {return {...c, valuationPending:true, total:null}}
+  });
+  cs = compute(cs, year, day);
+  for (const c of cs) {
+    if (c.valuationPending || (c.valuation && c.gross !== c.expectedAnnual)) {
+      c.status="Divergência";
+      c.err.push(c.valuationPending ? "Revalidar período, execução e instrumentos em Valor e limites." :
+        "Confira parcelas com o devido no exercício de " + money(c.expectedAnnual) + " em Valor e limites.");
+      c.net=null;
+    }
+  }
   pending = cruzar(cs, db, day);
   reconcile(cs, db, day);
   carteira = cs;
@@ -490,12 +513,12 @@ function detail() {
     body = `${mini([
       ["Início", date(c.start)],
       ["Fim", date(c.end)],
-      ["Global informado", money(c.global)],
+      [c.valuation && !c.valuationPending ? "Integral vigente" : "Global informado", money(c.global)],
       ["Cálculo " + year, money(c.net)],
     ])}
  ${c.err.length ? '<div class="alert red">' + esc(c.err.join(" · ")) + "</div>" : ""}
  <div class="row"><h3>Conferência das fontes</h3>${st(c)}</div>
- ${grid(["Origem", "Fim", "Mensalidade", "Global"], `<tr><td>${t ? "Tome Conta" : "Cadastro"}</td><td>${date(c.end)}</td><td>—</td><td>${money(c.global)}</td></tr>${m ? `<tr><td>Mapa ARPE</td><td>${date(iso(m[11], true))}</td><td>${esc(m[14])}</td><td>${esc(m[15])}</td></tr>` : ""}`)}
+ ${grid(["Origem", "Fim", "Mensalidade", "Global"], `<tr><td>${t ? "Tome Conta" : "Cadastro"}</td><td>${date(c.end)}</td><td>—</td><td>${money(active.global)}</td></tr>${m ? `<tr><td>Mapa ARPE</td><td>${date(iso(m[11], true))}</td><td>${esc(m[14])}</td><td>${esc(m[15])}</td></tr>` : ""}`)}
  ${cenarios(c)}<p>${links(c)}</p><p>${esc(c.wait.join(" · "))}</p>
  <h3>Informações contratuais</h3><p>Processo SEI · ${esc(c.sei || "Pendente")}<br>Licitação · ${esc(c.proc || "—")}<br>Modalidade · ${esc(c.mod || "—")}<br>Gestor no mapa · ${esc(m?.[17] || "—")}<br>Fiscal no mapa · ${esc(m?.[18] || "—")}</p>
  ${btn("form:base", "Editar cadastro", "pencil")} ${c.archive.closed ? "" : btn("individual", "Minuta de empenho", "file-text", "primary")}`;
@@ -542,7 +565,9 @@ function detail() {
       "<p>Informe pagamentos líquidos e retenções separadamente. Se usar o empenhado líquido do portal, reforços e anulações ficam apenas no histórico.</p>";
   if (tab === 4)
     body = `${cenarios(c)}<p>${links(c)}</p>${head("Documentos e fontes", "docs")}${entries("docs", (x) => esc([x.source, x.read, date(x.date)].join(" · ")))}${head("Pendências", "issues")}${entries("issues", (x) => esc([x.name, x.risk, x.status].join(" · ")))}<h3>Revisão de ${year}</h3><p>${esc([...c.err, ...c.wait].join(" · ") || c.status)}</p>${btn("form:review", "Registrar conferência", "circle-check", "primary")}`;
+  if (tab === 5) body = '<div id="valorCt"></div>';
   modal("Contrato " + c.no, intro + body, "drawer");
+  if (tab === 5) panel(dialog.querySelector("#valorCt"), active, year, day, v=>save(v,"valuation"), esc);
 }
 const basic =
   "no|Contrato*;delivery|Entrega|Automática,Imediata,Manter ativo;company|Contratada*;cnpj|CNPJ*;obj|Objeto|area;sei|Processo SEI;docCt|Doc. SEI do contrato;docAd|Doc. SEI do aditivo vigente;proc|Processo licitatório;mod|Modalidade;start|Início*|date;end|Fim*|date;original|Valor original|num;global|Global da vigência|num;total|Contratado acumulado atualizado|num;executed|Execução comprovada acumulada|num;measure|Critério e serviços ainda não liquidados|area;link|Link do contrato no Tome Conta|url";
@@ -933,11 +958,11 @@ function colorDashboard() {
       "Total na carteira · " + cs.length,
     ],
     [
-      "Global vigente · TCE",
+      "Valor vigente",
       money(soma(arr, (c) => c.global)),
       "wallet",
       "group:active",
-      "Valores informados no cadastro",
+      "Cálculo aplicado ou global cadastrado",
     ],
     [
       "Vencem em 90 dias",
