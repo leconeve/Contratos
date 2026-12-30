@@ -117,6 +117,12 @@ function toast(msg) {
 }
 const storageKey = location.pathname + "arpe-v1";
 let published;
+function maskCPF(value) {
+  return typeof value === "string" ? value.replace(
+    /(?<!\d)\d{3}[. ]?\d{3}[. ]?\d{3}[., -]?\d{2}(?!\d)/g,
+    "***.***.***-**"
+  ) : value;
+}
 async function api(payload) {
   if (!payload) {
     const res = await fetch("./base.json", {cache:"no-store"});
@@ -704,6 +710,7 @@ async function save(c, k) {
   if (k !== "review") c.review = "";
   const key = "ct-" + c.key,
     rev = c.version || 0;
+  c = JSON.parse(JSON.stringify(c,(_,value)=>maskCPF(value)));
   c.stamp = db["tce-" + c.key]?.rev || 0;
   for (let field of ["map", "tce", "changed", "version"]) delete c[field];
   try {
@@ -830,7 +837,7 @@ document.addEventListener("click", async (e) => {
       toast("Erro ao gerar o Excel. Verifique a conexão.");
     }
   }
-  if (a === "exportbase") download("base.json",JSON.stringify(db,null,2),"application/json");
+  if (a === "exportbase") download("base.json",JSON.stringify(db,(_,value)=>maskCPF(value),2),"application/json");
   if (a === "resetbase" && confirm("Descartar as alterações locais e carregar a versão publicada?")) {
     localStorage.removeItem(storageKey);
     location.reload();
